@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Identity-Flow Automator</title>
+    <!-- Modern Font: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #0078D4; /* Microsoft Blue */
+            --primary-hover: #005a9e;
+            --bg-color: #f3f2f1;
+            --card-bg: rgba(255, 255, 255, 0.9);
+            --text-main: #201f1e;
+            --text-muted: #605e5c;
+            --border-radius: 12px;
+            --input-border: #8a8886;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #f3f2f1 0%, #e1dfdd 100%);
+            color: var(--text-main);
+            margin: 0;
+            padding: 40px 20px;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 50px;
+        }
+
+        .header h1 {
+            margin: 0;
+            font-size: 2.5rem;
+            color: var(--primary);
+            font-weight: 700;
+            letter-spacing: -0.5px;
+        }
+
+        .header p {
+            color: var(--text-muted);
+            font-size: 1.1rem;
+            margin-top: 10px;
+        }
+
+        .dashboard {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            gap: 30px;
+        }
+
+        .card {
+            background-color: var(--card-bg);
+            padding: 30px;
+            border-radius: var(--border-radius);
+            box-shadow: 0 4px 20px rgba(0,0,0,0.05);
+            backdrop-filter: blur(10px);
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 4px;
+            background: var(--primary);
+        }
+
+        .card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 8px 30px rgba(0,0,0,0.08);
+        }
+
+        .card h2 {
+            margin-top: 0;
+            font-size: 1.4rem;
+            font-weight: 600;
+            margin-bottom: 20px;
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 500;
+            font-size: 0.95rem;
+        }
+
+        .form-group input {
+            width: 100%;
+            padding: 12px;
+            box-sizing: border-box;
+            border: 1px solid var(--input-border);
+            border-radius: 6px;
+            font-family: 'Inter', sans-serif;
+            font-size: 1rem;
+            transition: border-color 0.2s ease;
+        }
+
+        .form-group input:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 2px rgba(0, 120, 212, 0.2);
+        }
+
+        button {
+            background-color: var(--primary);
+            color: white;
+            border: none;
+            padding: 14px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 1rem;
+            width: 100%;
+            transition: background-color 0.2s ease, transform 0.1s ease;
+            font-family: 'Inter', sans-serif;
+        }
+
+        button:hover {
+            background-color: var(--primary-hover);
+        }
+        
+        button:active {
+            transform: scale(0.98);
+        }
+
+        .result {
+            margin-top: 20px;
+            padding: 15px;
+            background-color: #faf9f8;
+            border: 1px solid #e1dfdd;
+            border-radius: 6px;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 0.85rem;
+            white-space: pre-wrap;
+            word-break: break-all;
+            min-height: 80px;
+            display: none;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Identity-Flow Automator</h1>
+            <p>IT Support Automation Dashboard for Microsoft Entra ID & Intune</p>
+        </div>
+
+        <div class="dashboard">
+            <!-- User Query Card -->
+            <div class="card">
+                <h2>👤 Query User Data</h2>
+                <div class="form-group">
+                    <label for="queryEmail">User Principal Name (UPN / Email)</label>
+                    <input type="email" id="queryEmail" placeholder="e.g. jdoe@company.com">
+                </div>
+                <button onclick="queryUser()">Get Details</button>
+                <div id="queryResult" class="result"></div>
+            </div>
+
+            <!-- Group Sync Card -->
+            <div class="card">
+                <h2>🔄 Sync to Security Group</h2>
+                <div class="form-group">
+                    <label for="syncUserId">User Object ID</label>
+                    <input type="text" id="syncUserId" placeholder="User Object ID...">
+                </div>
+                <div class="form-group">
+                    <label for="syncGroupId">Group Object ID</label>
+                    <input type="text" id="syncGroupId" placeholder="Group Object ID...">
+                </div>
+                <button onclick="syncGroup()">Synchronize</button>
+                <div id="syncResult" class="result"></div>
+            </div>
+
+            <!-- Device Validation Card -->
+            <div class="card">
+                <h2>📱 Validate Devices (Intune)</h2>
+                <div class="form-group">
+                    <label for="deviceEmail">User Principal Name (UPN / Email)</label>
+                    <input type="email" id="deviceEmail" placeholder="e.g. jdoe@company.com">
+                </div>
+                <button onclick="validateDevices()">Check Enrollment</button>
+                <div id="deviceResult" class="result"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = 'http://localhost:8000/api';
+
+        function showResult(elementId, content, isHtml = false) {
+            const el = document.getElementById(elementId);
+            el.style.display = 'block';
+            if (isHtml) el.innerHTML = content;
+            else el.innerText = content;
+        }
+
+        async function queryUser() {
+            const email = document.getElementById('queryEmail').value;
+            if (!email) return alert("Please enter an email");
+            showResult('queryResult', "Loading...");
+            
+            try {
+                const res = await fetch(`${API_BASE}/users/${email}`);
+                const data = await res.json();
+                showResult('queryResult', JSON.stringify(data, null, 2));
+            } catch (err) {
+                showResult('queryResult', `Error: ${err.message}`);
+            }
+        }
+
+        async function syncGroup() {
+            const userId = document.getElementById('syncUserId').value;
+            const groupId = document.getElementById('syncGroupId').value;
+            if (!userId || !groupId) return alert("Please fill both IDs");
+            showResult('syncResult', "Loading...");
+            
+            try {
+                const res = await fetch(`${API_BASE}/groups/sync`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({user_id: userId, group_id: groupId})
+                });
+                const data = await res.json();
+                showResult('syncResult', JSON.stringify(data, null, 2));
+            } catch (err) {
+                showResult('syncResult', `Error: ${err.message}`);
+            }
+        }
+
+        async function validateDevices() {
+            const email = document.getElementById('deviceEmail').value;
+            if (!email) return alert("Please enter an email");
+            showResult('deviceResult', "Loading...");
+            
+            try {
+                const res = await fetch(`${API_BASE}/devices/${email}`);
+                const data = await res.json();
+                showResult('deviceResult', JSON.stringify(data, null, 2));
+            } catch (err) {
+                showResult('deviceResult', `Error: ${err.message}`);
+            }
+        }
+    </script>
+</body>
+</html>

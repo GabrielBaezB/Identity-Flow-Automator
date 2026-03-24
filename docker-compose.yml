@@ -1,0 +1,39 @@
+version: '3.8'
+
+services:
+  backend:
+    build:
+      context: ./backend
+    container_name: identity_flow_backend
+    ports:
+      - "8000:8000"
+    environment:
+      # URL to connect to our local redis container
+      - REDIS_URL=redis://redis:6379/0
+      # True = Returns fake data for your portfolio. False = Needs real Azure App Reg credentials
+      - MOCK_MODE=${MOCK_MODE:-True}
+      # Azure App Registration Credentials (set these in a .env file locally)
+      - TENANT_ID=${TENANT_ID:-your_tenant_id}
+      - CLIENT_ID=${CLIENT_ID:-your_client_id}
+      - CLIENT_SECRET=${CLIENT_SECRET:-your_client_secret}
+    depends_on:
+      - redis
+    restart: always
+
+  redis:
+    image: redis:alpine
+    container_name: identity_flow_redis
+    ports:
+      - "6379:6379"
+    restart: always
+
+  frontend:
+    image: nginx:alpine
+    container_name: identity_flow_frontend
+    ports:
+      - "80:80"
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+    depends_on:
+      - backend
+    restart: always
