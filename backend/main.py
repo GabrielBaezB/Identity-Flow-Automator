@@ -3,20 +3,20 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import httpx
 import os
+import urllib.parse
 import redis.asyncio as redis
 from typing import List, Optional
 
 app = FastAPI(
     title="Identity-Flow Automator",
-    description="Backend API for Microsoft Entra ID and Intune automation",
-    version="1.0.0"
+    description="Read-Only diagnostic dashboard for Azure AD & Intune",
+    version="1.1.0"
 )
 
-# Enable CORS for the frontend
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -27,14 +27,9 @@ CLIENT_SECRET = os.getenv("CLIENT_SECRET", "your_client_secret")
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 MOCK_MODE = os.getenv("MOCK_MODE", "True").lower() == "true"
 
-# Redis configuration for token caching
 redis_client = redis.from_url(REDIS_URL, decode_responses=True)
 
 async def get_graph_token() -> str:
-    """
-    Acquires an access token for Microsoft Graph API using Client Credentials flow.
-    Caches the token in Redis to prevent rate limiting.
-    """
     cached_token = await redis_client.get("graph_token")
     if cached_token:
         return cached_token
@@ -54,20 +49,36 @@ async def get_graph_token() -> str:
         
         token_data = response.json()
         token = token_data.get("access_token")
-        # Cache the token slightly before it expires (default is 1 hour = 3600 seconds)
         expires_in = token_data.get("expires_in", 3599)
         await redis_client.setex("graph_token", expires_in - 60, token)
-        
         return token
+
+@app.get("/api/users")
+async def get_all_users():
+    """
+    List up to 50 users from the directory for the main table.
+    """
+    if MOCK_MODE:
+        return [
+            {"id": "a1b2", "displayName": "Gabriel Baez (Demo)", "userPrincipalName": "gabriel@demo.com", "jobTitle": "IT Engineer", "department": "IT Support"},
+            {"id": "c3d4", "displayName": "Jane Doe (Demo)", "userPrincipalName": "jane@demo.com", "jobTitle": "HR Manager", "department": "Human Resources"},
+            {"id": "e5f6", "displayName": "John Smith (Demo)", "userPrincipalName": "john.smith@demo.com", "jobTitle": "Developer", "department": "Engineering"}
+        ]
+
+    token = await get_graph_token()
+    headers = {"Authorization": f"Bearer {token}"}
+    async with httpx.AsyncClient() as client:
+        url = "https://graph.microsoft.com/v1.0/users?$select=id,displayName,userPrincipalName,jobTitle,department,accountEnabled&$top=50"
+        response = await client.get(url, headers=headers)
+        response.raise_for_status()
+        return response.json().get("value", [])
 
 @app.get("/api/users/{email}")
 async def get_user_by_email(email: str):
     """
-    Look up a user in Entra ID by their email (User Principal Name).
+    Get detailed breakdown of a specific user.
     """
     if MOCK_MODE:
-        if email == "notfound@company.com":
-            raise HTTPException(status_code=404, detail="User not found")
         return {
             "id": "a1b2c3d4-e5f6-7890-abcd-123456789012",
             "displayName": email.split("@")[0].replace(".", " ").title(),
@@ -79,52 +90,43 @@ async def get_user_by_email(email: str):
 
     token = await get_graph_token()
     headers = {"Authorization": f"Bearer {token}"}
-    
     async with httpx.AsyncClient() as client:
-        url = f"https://graph.microsoft.com/v1.0/users/{email}?$select=id,displayName,userPrincipalName,jobTitle,department,accountEnabled"
+        encoded_email = urllib.parse.quote(email)
+        url = f"https://graph.microsoft.com/v1.0/users/{encoded_email}?$select=id,displayName,userPrincipalName,jobTitle,department,accountEnabled"
         response = await client.get(url, headers=headers)
         
         if response.status_code == 404:
             raise HTTPException(status_code=404, detail="User not found")
         response.raise_for_status()
-        
         return response.json()
 
-
-class GroupSyncRequest(BaseModel):
-    user_id: str
-    group_id: str
-
-@app.post("/api/groups/sync")
-async def sync_user_to_group(request: GroupSyncRequest):
+@app.get("/api/users/{email}/groups")
+async def get_user_groups(email: str):
     """
-    Adds a user to a specific Microsoft Entra ID Security Group.
+    Get all security and M365 groups the user is a member of.
     """
     if MOCK_MODE:
-        return {"status": "success", "message": f"User {request.user_id} successfully added to group {request.group_id} (MOCK MODE)."}
-
+        return [
+            {"id": "g1", "displayName": "IT Admins", "description": "Admin privileges"},
+            {"id": "g2", "displayName": "All Employees", "description": "General corporate group"}
+        ]
+        
     token = await get_graph_token()
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Content-Type": "application/json"
-    }
-    
+    headers = {"Authorization": f"Bearer {token}"}
     async with httpx.AsyncClient() as client:
-        url = f"https://graph.microsoft.com/v1.0/groups/{request.group_id}/members/$ref"
-        data = {
-            "@odata.id": f"https://graph.microsoft.com/v1.0/directoryObjects/{request.user_id}"
-        }
-        response = await client.post(url, headers=headers, json=data)
+        encoded_email = urllib.parse.quote(email)
+        url = f"https://graph.microsoft.com/v1.0/users/{encoded_email}/memberOf?$select=id,displayName,description"
+        response = await client.get(url, headers=headers)
         
-        if response.status_code in (204, 201):
-            return {"status": "success", "message": "User successfully added to the group."}
+        if response.status_code == 404:
+            raise HTTPException(status_code=404, detail="User not found")
+        if response.status_code == 403:
+            return []  # Graceful fallback: lacking permissions to read groups
+        response.raise_for_status()
         
-        # If the user is already in the group, Graph API returns a 400 with a specific error message
-        if response.status_code == 400 and "already exist" in response.text:
-            return {"status": "success", "message": "User is already a member of this group."}
-        
-        raise HTTPException(status_code=response.status_code, detail=response.text)
-
+        groups = response.json().get("value", [])
+        # Filter to only show group objects (not administrative units or directory roles)
+        return [g for g in groups if g.get("@odata.type") == "#microsoft.graph.group"]
 
 @app.get("/api/devices/{email}")
 async def get_device_enrollment_status(email: str):
@@ -147,17 +149,18 @@ async def get_device_enrollment_status(email: str):
     headers = {"Authorization": f"Bearer {token}"}
     
     async with httpx.AsyncClient() as client:
-        # endpoint for managed devices of a user
-        url = f"https://graph.microsoft.com/v1.0/users/{email}/managedDevices"
+        encoded_email = urllib.parse.quote(email)
+        url = f"https://graph.microsoft.com/v1.0/users/{encoded_email}/managedDevices"
         response = await client.get(url, headers=headers)
         
         if response.status_code == 404:
             raise HTTPException(status_code=404, detail="User not found")
+        if response.status_code == 403:
+            return []  # Graceful fallback: lacking permissions to read devices
         response.raise_for_status()
         
         devices = response.json().get("value", [])
         
-        # Map helpful fields for the frontend
         result = []
         for d in devices:
             result.append({
